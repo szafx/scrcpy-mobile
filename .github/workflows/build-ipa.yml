@@ -39,7 +39,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15          # 默认 Xcode 16.4，正好够这个工程
+    runs-on: macos-15-intel    # Intel 池（macos-15 的 arm64 池常排队超时被取消）；镜像默认 Xcode 16.4
     timeout-minutes: 300       # FFmpeg 要编 3 个 ABI，留足余量
 
     steps:
@@ -130,7 +130,7 @@ jobs:
             -Dprotobuf_BUILD_TESTS=OFF \
             -Dprotobuf_ABSL_PROVIDER=module \
             -Dprotobuf_BUILD_SHARED_LIBS=OFF \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_ARCHITECTURES=$(uname -m) \
             -DCMAKE_INSTALL_PREFIX=/usr/local \
             -DCMAKE_CXX_STANDARD=17
           cmake --build out-host -j 8
@@ -145,10 +145,9 @@ jobs:
 
       - name: 编译 adb-mobile
         if: steps.libcache.outputs.cache-hit != 'true'
-        env:
-          CFLAGS: -I/opt/homebrew/include
-          CXXFLAGS: -I/opt/homebrew/include
         run: |
+          export CFLAGS="-I$(brew --prefix)/include"
+          export CXXFLAGS="-I$(brew --prefix)/include"
           make -C porting adb-mobile
           # 别被"没报错"骗了：验证真的编出了东西
           if ! nm porting/libs/iphoneos/arm64/libadb-full.a 2>/dev/null | grep -q "T _adb_commandline_porting"; then
