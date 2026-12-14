@@ -39,7 +39,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15          # 默认 Xcode 16.4，正好够这个工程（Intel 池 brew 要源码编译，太慢）
+    runs-on: macos-26          # arm64 新池（macos-15 池 15 分钟排队超时被取消）；Xcode 26.6
     timeout-minutes: 300       # FFmpeg 要编 3 个 ABI，留足余量
 
     steps:
