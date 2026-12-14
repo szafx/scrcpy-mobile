@@ -39,7 +39,7 @@ env:
 
 jobs:
   build:
-    runs-on: macos-26          # arm64 新池（macos-15 池 15 分钟排队超时被取消）；Xcode 26.6
+    runs-on: macos-15-intel    # Intel 池（arm64 池排队 15 分钟超时被取消）；brew 无瓶装包要源码编译，给足超时
     timeout-minutes: 300       # FFmpeg 要编 3 个 ABI，留足余量
 
     steps:
@@ -55,7 +55,7 @@ jobs:
           cache-dependency-path: porting/libtsnet/go.sum
 
       - name: 安装构建工具
-        timeout-minutes: 40
+        timeout-minutes: 150
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"      # Intel runner 上 brew 自更新极慢（实测挂住 40 分钟）
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
