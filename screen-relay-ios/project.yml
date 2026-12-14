@@ -1,0 +1,40 @@
+name: ScreenRelay
+options:
+  bundleIdPrefix: com.mobile
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+targets:
+  ScreenRelay:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mobile.screenrelay
+        INFOPLIST_FILE: App/Info.plist
+        PRODUCT_NAME: ScreenRelay
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
+    dependencies:
+      - target: ScreenRelayBroadcast
+        embed: true
+
+  ScreenRelayBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Broadcast
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mobile.screenrelay.broadcast
+        INFOPLIST_FILE: Broadcast/Info.plist
+        PRODUCT_NAME: ScreenRelayBroadcast
+        CODE_SIGN_STYLE: Automatic

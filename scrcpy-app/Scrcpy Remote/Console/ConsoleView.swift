@@ -99,6 +99,12 @@ struct ConsoleView: View {
                         subtitle: "开启明文 5555（无线调试不持久时用）。",
                         icon: "wrench.and.screwdriver.fill",
                         kind: .push(AnyView(AdbMaintenanceView()))),
+
+            ConsoleTool(index: 11,
+                        title: "iOS 屏幕",
+                        subtitle: "看另一台 iPhone 的屏幕（ScreenRelay 发送端 · 中继 MJPEG）。",
+                        icon: "iphone",
+                        kind: .push(AnyView(IosScreenView()))),
         ]
     }
 
