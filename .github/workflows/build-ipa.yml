@@ -55,14 +55,18 @@ jobs:
           cache-dependency-path: porting/libtsnet/go.sum
 
       - name: 安装构建工具
+        timeout-minutes: 40
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"      # Intel runner 上 brew 自更新极慢（实测挂住 40 分钟）
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install meson ninja nasm ffmpeg sdl2 fmt lz4 brotli zstd googletest
+          brew install --quiet meson ninja nasm ffmpeg sdl2 fmt lz4 brotli zstd googletest
           # ★ gas-preprocessor.pl：FFmpeg 编 arm64 时 configure 会 check_gas，
           #   runner 上不自带，缺了就直接 die:
           #     "GNU assembler not found, install/update gas-preprocessor"
-          curl -fsSL -o /opt/homebrew/bin/gas-preprocessor.pl \
+          curl -fsSL --max-time 90 -o $(brew --prefix)/bin/gas-preprocessor.pl \
             https://raw.githubusercontent.com/FFmpeg/gas-preprocessor/master/gas-preprocessor.pl
-          chmod +x /opt/homebrew/bin/gas-preprocessor.pl
+          chmod +x $(brew --prefix)/bin/gas-preprocessor.pl
           echo "=== 环境 ==="
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
