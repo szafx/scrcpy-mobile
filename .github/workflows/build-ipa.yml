@@ -60,7 +60,17 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"      # Intel runner 上 brew 自更新极慢（实测挂住 40 分钟）
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install --quiet meson ninja nasm ffmpeg sdl2 fmt lz4 brotli zstd googletest
+          # ★ Intel runner 预装了 /Library/Frameworks 的 Python 3.15（与 brew 的
+          #   python@3.15 同版本）。brew 给 meson 装依赖 python@3.15 时 brew link
+          #   撞上那些符号链接 → "The formula built, but is not symlinked"，
+          #   brew 记下错误继续装别的，**最后整个 brew install 以 1 退出**。
+          #   build 154 实测：1h49m 全部装完，就死在这一下。--overwrite 重链后
+          #   重跑一次即可（第二次没有要装的东西，秒过）。
+          brew install --quiet meson ninja nasm ffmpeg sdl2 fmt lz4 brotli zstd googletest || {
+            echo "brew install 非零退出——若是 python@3.15 link 冲突: brew link --overwrite 后重试"
+            brew link --overwrite python@3.15 2>/dev/null || true
+            brew install --quiet meson ninja nasm ffmpeg sdl2 fmt lz4 brotli zstd googletest
+          }
           # ★ gas-preprocessor.pl：FFmpeg 编 arm64 时 configure 会 check_gas，
           #   runner 上不自带，缺了就直接 die:
           #     "GNU assembler not found, install/update gas-preprocessor"
