@@ -39,8 +39,8 @@ env:
 
 jobs:
   build:
-    runs-on: macos-15-intel    # Intel 池（arm64 池排队 15 分钟超时被取消）；brew 无瓶装包要源码编译，给足超时
-    timeout-minutes: 300       # FFmpeg 要编 3 个 ABI，留足余量
+    runs-on: macos-15          # arm64 瓶装包 brew 快（~2 分钟）；排队被取消（~15 分钟无 runner）就重投
+    timeout-minutes: 340       # 若回 Intel 冷构建会到 ~4.5h，留足余量
 
     steps:
       - name: 检出代码（含全部 submodule）
@@ -92,6 +92,29 @@ jobs:
             porting/libs
             scrcpy/x
           key: porting-libs-v3-${{ hashFiles('porting/Makefile', 'porting/scripts/**', 'porting/cmake/**', '.gitmodules') }}
+
+      # ★ 防「毒缓存」：2026-12-01 keep-cache 在缓存 miss 后把**没编译过**的 porting/libs
+      #   （只有仓库自带的头文件，738KB）存成了同 key 的正式缓存 → 12-15 构建命中后：
+      #   meson 找不到 iOS 的 .pc 就从 brew 拿到 macOS 版 ffmpeg/sdl3，编译一路
+      #   'SDL3/SDL.h' file not found，跑 2 小时才在 xcodebuild 死掉。
+      #   恢复后立刻校验关键产物；缺就 2 分钟内红掉，别白跑 2 小时。
+      - name: 校验 porting 缓存完整（防毒缓存）
+        if: steps.libcache.outputs.cache-hit == 'true'
+        run: |
+          miss=""
+          for f in include/SDL3/SDL.h include/avformat.h \
+                   lib/pkgconfig/sdl3.pc \
+                   iphoneos/arm64/libadb-full.a iphoneos/arm64/libSDL3.a \
+                   iphoneos/arm64/libscrcpy.a iphoneos/arm64/libavformat.a \
+                   iphoneos/arm64/libssl.a; do
+            [ -e "porting/libs/$f" ] || miss="$miss $f"
+          done
+          if [ -n "$miss" ]; then
+            echo "::error::porting 缓存不完整，缺:$miss"
+            echo "::error::多半是毒缓存（keep-cache 在 miss 后存了空壳）——删掉该缓存后重跑：gh api -X DELETE repos/szafx/scrcpy-mobile/actions/caches/<id>"
+            exit 1
+          fi
+          echo "✅ porting 缓存关键产物齐全"
 
       # ★ 只有「编译 host 版 protobuf」那一步需要子模块的 tag（adb-mobile 的
       #   make-protobuf.sh 里 `git checkout v$protoc_version` + abseil `git checkout 20240722.0`），

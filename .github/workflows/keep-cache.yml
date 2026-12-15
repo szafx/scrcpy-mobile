@@ -23,8 +23,15 @@ jobs:
       - name: 检出代码（只为算 hashFiles，不需要 submodule）
         uses: actions/checkout@v4
 
+      # ★★ 必须用 cache/restore（只恢复、**绝不保存**），不能用 actions/cache@v4！
+      #   2026-12-01 事故：原缓存 7 天过期（11-16、11-26 的 keep-cache 都被 runner 排队
+      #   取消没续上），这天 keep-cache 恢复 miss 后，actions/cache 的 post 步骤把
+      #   **裸 checkout 里的 porting/libs**（只有仓库自带的头文件，738KB，同 key！）
+      #   存成了正式缓存 → 12-15 的正式构建命中这个毒缓存：meson 找不到 iOS 的 .pc 就
+      #   从 brew 拿到 macOS 版 ffmpeg/sdl3，编译时 'SDL3/SDL.h' file not found，
+      #   1h50m 的 brew 白跑。restore-only 动作没有保存逻辑，永远毒不了缓存。
       - name: 恢复一次缓存（刷新访问时间，阻止过期清理）
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             porting/libs
