@@ -142,7 +142,7 @@ struct ConsoleView: View {
                 Text("iPhone")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(Theme.secondaryText)
-                toolGrid([iphoneOnlyTool])
+                toolsGrid([iphoneOnlyTool])
             }
             .padding(.horizontal, Theme.pagePadding)
             .padding(.top, 8)
