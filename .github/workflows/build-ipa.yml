@@ -383,14 +383,14 @@ jobs:
 
           # 1) 找/建本版 release（tag=b<build>）
           RID=$(curl -s "$API/releases/tags/b$B?access_token=$GITEE_TOKEN" \
-            | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))")
+            | python3 -c "import json,sys;print((json.load(sys.stdin) or {}).get('id',''))")
           if [ -z "$RID" ]; then
             curl -s -X POST "$API/releases" \
               --data-urlencode "access_token=$GITEE_TOKEN" \
               --data-urlencode "tag_name=b$B" --data-urlencode "name=b$B" \
               --data-urlencode "target_commitish=master" \
               --data-urlencode "body=build $B" -o gitee_rel.json
-            RID=$(python3 -c "import json;print(json.load(open('gitee_rel.json')).get('id',''))")
+            RID=$(python3 -c "import json;print((json.load(open('gitee_rel.json')) or {}).get('id',''))")
           fi
           [ -n "$RID" ] || { echo "Gitee release 创建失败"; cat gitee_rel.json 2>/dev/null; exit 1; }
 
@@ -398,7 +398,7 @@ jobs:
           curl -s --max-time 600 -X POST "$API/releases/$RID/attach_files" \
             -F "access_token=$GITEE_TOKEN" \
             -F "file=@$IPA;filename=ScrcpyRemote-b$B.ipa" -o gitee_ipa.json
-          GURL=$(python3 -c "import json;print(json.load(open('gitee_ipa.json')).get('browser_download_url',''))")
+          GURL=$(python3 -c "import json;print((json.load(open('gitee_ipa.json')) or {}).get('browser_download_url',''))")
           [ -n "$GURL" ] || { echo "Gitee IPA 上传失败"; cat gitee_ipa.json; exit 1; }
           echo "Gitee IPA: $GURL"
 
@@ -415,7 +415,7 @@ jobs:
           }))
           PYEOF
           SHA=$(curl -s "$API/contents/latest.json?access_token=$GITEE_TOKEN" \
-            | python3 -c "import json,sys;print(json.load(sys.stdin).get('sha',''))")
+            | python3 -c "import json,sys;print((json.load(sys.stdin) or {}).get('sha',''))")
           B64=$(base64 < gitee_manifest.json | tr -d '\n')
           if [ -n "$SHA" ]; then
             curl -s -X PUT "$API/contents/latest.json" --data-urlencode "access_token=$GITEE_TOKEN" \
