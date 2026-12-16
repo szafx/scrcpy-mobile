@@ -344,10 +344,13 @@ jobs:
           #   2026-10-06 实测生成出无引号的非法 JSON（{build:86,...}），App 直接解析失败
           python3 - > out/latest.json <<'PYEOF'
           import json, os, time
+          b = os.environ["GITHUB_RUN_NUMBER"]
           print(json.dumps({
-              "build": os.environ["GITHUB_RUN_NUMBER"],
+              "build": b,
               "ipa": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/latest-ipa/ScrcpyRemote-unsigned.ipa",
               "ipa_cn": "https://home.szafx.icu:8898/ScrcpyRemote-unsigned.ipa",
+              # Gitee 分发（照家庭网盘）—— 由下面「同步到 Gitee」步骤建的同名 release
+              "ipa_gitee": "https://gitee.com/lazy-voice-jmy/scrcpy-remote/releases/download/b" + b + "/ScrcpyRemote-b" + b + ".ipa",
               "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
           }))
           PYEOF
@@ -359,3 +362,68 @@ jobs:
           fi
           gh release upload "$TAG" "$IPA" out/latest.json --clobber
           echo "✅ 发布完成: https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
+
+      # ★ Gitee 分发（照家庭网盘 family-nas 的做法）—— App 热更新的国内源：
+      #   - 每版 Release（tag=b<build>）挂 ScrcpyRemote-b<build>.ipa 附件
+      #   - 仓库 master 的 latest.json 写同一份清单（App 的「Gitee 通道」，国内直连稳）
+      #   - 需要 Actions Secret GITEE_TOKEN（lazy-voice-jmy 的 Gitee 令牌）
+      #   - ⚠️ 坑（家庭网盘血泪）：base64 内容必须 --data-urlencode（不然 + 被表单吃掉）；
+      #     Gitee 上传大附件偶发超时（curl exit 28）→ continue-on-error，失败可本地手动补传
+      - name: 同步到 Gitee（分发/热更新源；失败不卡构建）
+        continue-on-error: true
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO=lazy-voice-jmy/scrcpy-remote
+          API=https://gitee.com/api/v5/repos/$REPO
+          B=${GITHUB_RUN_NUMBER}
+          IPA=$(ls out/*.ipa | head -1)
+
+          # 1) 找/建本版 release（tag=b<build>）
+          RID=$(curl -s "$API/releases/tags/b$B?access_token=$GITEE_TOKEN" \
+            | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))")
+          if [ -z "$RID" ]; then
+            curl -s -X POST "$API/releases" \
+              --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "tag_name=b$B" --data-urlencode "name=b$B" \
+              --data-urlencode "target_commitish=master" \
+              --data-urlencode "body=build $B" -o gitee_rel.json
+            RID=$(python3 -c "import json;print(json.load(open('gitee_rel.json')).get('id',''))")
+          fi
+          [ -n "$RID" ] || { echo "Gitee release 创建失败"; cat gitee_rel.json 2>/dev/null; exit 1; }
+
+          # 2) 上传 IPA 附件（名字带 build 号）
+          curl -s --max-time 600 -X POST "$API/releases/$RID/attach_files" \
+            -F "access_token=$GITEE_TOKEN" \
+            -F "file=@$IPA;filename=ScrcpyRemote-b$B.ipa" -o gitee_ipa.json
+          GURL=$(python3 -c "import json;print(json.load(open('gitee_ipa.json')).get('browser_download_url',''))")
+          [ -n "$GURL" ] || { echo "Gitee IPA 上传失败"; cat gitee_ipa.json; exit 1; }
+          echo "Gitee IPA: $GURL"
+
+          # 3) 更新 master 的 latest.json（带 ipa_gitee；改已有文件要带 sha）
+          python3 - > gitee_manifest.json <<'PYEOF'
+          import json, os, time
+          b = os.environ["GITHUB_RUN_NUMBER"]
+          print(json.dumps({
+              "build": b,
+              "ipa": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/latest-ipa/ScrcpyRemote-unsigned.ipa",
+              "ipa_cn": "https://home.szafx.icu:8898/ScrcpyRemote-unsigned.ipa",
+              "ipa_gitee": "https://gitee.com/lazy-voice-jmy/scrcpy-remote/releases/download/b" + b + "/ScrcpyRemote-b" + b + ".ipa",
+              "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+          }))
+          PYEOF
+          SHA=$(curl -s "$API/contents/latest.json?access_token=$GITEE_TOKEN" \
+            | python3 -c "import json,sys;print(json.load(sys.stdin).get('sha',''))")
+          B64=$(base64 < gitee_manifest.json | tr -d '\n')
+          if [ -n "$SHA" ]; then
+            curl -s -X PUT "$API/contents/latest.json" --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "content=$B64" --data-urlencode "sha=$SHA" \
+              --data-urlencode "message=latest.json: build $B" --data-urlencode "branch=master" -o /dev/null
+          else
+            curl -s -X POST "$API/contents/latest.json" --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "content=$B64" --data-urlencode "message=latest.json: build $B" \
+              --data-urlencode "branch=master" -o /dev/null
+          fi
+          echo "✅ Gitee 同步完成"

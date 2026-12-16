@@ -40,7 +40,10 @@ class AppUpdateManager: ObservableObject {
     /// 通道②：tailnet（内置 tsnet 直取；家里那台机器用 tailscale serve 把镜像
     /// 暴露成 tailnet 内明文 HTTP —— 公司网无 v6 / 够不到 GitHub 时的活路）
     private static let tailnetManifestURL = URL(string: "http://home.taildf1173.ts.net/latest.json")!
-    /// 通道③：GitHub Release（兜底）
+    /// 通道③：Gitee（照家庭网盘 family-nas 的分发：仓库 master 的 latest.json）。
+    /// 国内直连稳；Gitee raw 有 CDN 缓存 → 拉取时拼 ?t= 时间戳破缓存。
+    private static let giteeManifestURL = URL(string: "https://gitee.com/lazy-voice-jmy/scrcpy-remote/raw/master/latest.json")!
+    /// 通道④：GitHub Release（兜底）
     private static let githubManifestURL = URL(string: "https://github.com/szafx/scrcpy-mobile/releases/download/latest-ipa/latest.json")!
     /// IPA 的 tailnet 候选：家里那台机器 `tailscale serve --https=443` 暴露了同一份镜像
     /// （证书是 tailscale 自动签发的 ts.net 证书，TrollStore 直接信任）。手机 Tailscale
@@ -56,17 +59,20 @@ class AppUpdateManager: ObservableObject {
     private static let pendingBuildKey = "AppUpdateManager.pendingBuild"
     private static let pendingIPAGitHubKey = "AppUpdateManager.pendingIPAGithub"
     private static let pendingIPACNKey = "AppUpdateManager.pendingIPACN"
+    private static let pendingIPAGiteeKey = "AppUpdateManager.pendingIPAGitee"
 
     @Published var shouldShowUpdateAlert = false
     @Published private(set) var availableBuild = ""
 
     private var availableIPAGitHub: URL?
     private var availableIPACN: URL?
+    private var availableIPAGitee: URL?
 
     private struct Manifest: Decodable {
         let build: String
         let ipa: String
         let ipa_cn: String?
+        let ipa_gitee: String?
     }
 
     /// 检查更新。onAppear / didBecomeActive 都会调。
@@ -84,20 +90,42 @@ class AppUpdateManager: ObservableObject {
     }
 
     /// 用 TrollStore 的 scheme 直接装新版（TrollStore 会自己下载 IPA）。
-    /// 依次探活：家里镜像源（在家最快）→ tailnet（公司网 + 手机 Tailscale App 开着
-    /// 也能装）→ GitHub（兜底）。
+    /// 依次探活：家里镜像源（在家最快）→ Gitee（国内稳）→ tailnet（公司网 + 手机
+    /// Tailscale App 开着也能装）→ GitHub（兜底）。
     func updateNow() {
-        guard let github = availableIPAGitHub else {
+        guard availableIPAGitHub != nil else {
             print("🔄 [AppUpdate] 更新链接无效")
             return
         }
-        var candidates: [URL] = []
-        if let cn = availableIPACN { candidates.append(cn) }
-        candidates.append(Self.tailnetIPAURL)
-        candidates.append(github)
-        probeChain(candidates) { [weak self] url in
+        probeChain(ipaCandidates()) { [weak self] url in
             self?.openInTrollStore(url)
         }
+    }
+
+    /// 不走 TrollStore scheme，直接在 Safari 打开 IPA 链接下载（在「文件」里点开 →
+    /// 分享 → TrollStore 安装）。这台手机的 apple-magnifier 会被系统「放大器」接走
+    /// （TrollStore 抢不到 scheme，家庭网盘同款遭遇）时的活路。
+    func downloadInSafari() {
+        guard availableIPAGitHub != nil else {
+            print("🔄 [AppUpdate] 更新链接无效")
+            return
+        }
+        probeChain(ipaCandidates()) { url in
+            print("🔄 [AppUpdate] Safari 下载：\(url.absoluteString)")
+            DispatchQueue.main.async {
+                UIApplication.shared.open(url)
+            }
+        }
+    }
+
+    /// 可用的 IPA 安装源，按优先级排。
+    private func ipaCandidates() -> [URL] {
+        var candidates: [URL] = []
+        if let cn = availableIPACN { candidates.append(cn) }
+        if let gitee = availableIPAGitee { candidates.append(gitee) }
+        candidates.append(Self.tailnetIPAURL)
+        if let github = availableIPAGitHub { candidates.append(github) }
+        return candidates
     }
 
     /// 逐个 HEAD 探活，第一个可达的就用；全不可达 → 用最后一个（GitHub 兜底）。
@@ -149,6 +177,9 @@ class AppUpdateManager: ObservableObject {
         if let cn = defaults.string(forKey: Self.pendingIPACNKey), !cn.isEmpty {
             availableIPACN = URL(string: cn)
         }
+        if let gitee = defaults.string(forKey: Self.pendingIPAGiteeKey), !gitee.isEmpty {
+            availableIPAGitee = URL(string: gitee)
+        }
         guard availableIPAGitHub != nil else { return }
         print("🔄 [AppUpdate] 提醒：新构建 \(pending) 尚未安装")
         shouldShowUpdateAlert = true
@@ -159,17 +190,28 @@ class AppUpdateManager: ObservableObject {
         defaults.removeObject(forKey: Self.pendingBuildKey)
         defaults.removeObject(forKey: Self.pendingIPAGitHubKey)
         defaults.removeObject(forKey: Self.pendingIPACNKey)
+        defaults.removeObject(forKey: Self.pendingIPAGiteeKey)
     }
 
-    /// 清单获取链：家里镜像(需 v6) → tailnet 通道(内置 tsnet) → GitHub。任一条成功即止。
+    /// 清单获取链：家里镜像(需 v6) → tailnet 通道(内置 tsnet) → Gitee → GitHub。任一条成功即止。
     private func fetchManifest() {
         fetchManifestURL(Self.mirrorManifestURL) { [weak self] ok in
             guard let self, !ok else { return }
             self.fetchManifestViaTailnet { [weak self] ok in
                 guard let self, !ok else { return }
-                self.fetchManifestURL(Self.githubManifestURL) { _ in }
+                self.fetchManifestURL(Self.giteeManifestURLBusted) { [weak self] ok in
+                    guard let self, !ok else { return }
+                    self.fetchManifestURL(Self.githubManifestURL) { _ in }
+                }
             }
         }
+    }
+
+    /// Gitee raw 走 CDN 有缓存 → 拼 ?t= 时间戳破缓存
+    private static var giteeManifestURLBusted: URL {
+        var c = URLComponents(url: giteeManifestURL, resolvingAgainstBaseURL: false)
+        c?.queryItems = [URLQueryItem(name: "t", value: String(Int(Date().timeIntervalSince1970)))]
+        return c?.url ?? giteeManifestURL
     }
 
     /// 拉一个 HTTP(S) 清单源；拿到合法清单就 handle 并完成 true。
@@ -231,6 +273,9 @@ class AppUpdateManager: ObservableObject {
             if let cn = manifest.ipa_cn {
                 defaults.set(cn, forKey: Self.pendingIPACNKey)
             }
+            if let gitee = manifest.ipa_gitee {
+                defaults.set(gitee, forKey: Self.pendingIPAGiteeKey)
+            }
             self.presentPendingIfNeeded()
         }
     }
@@ -262,7 +307,13 @@ class AppUpdateManager: ObservableObject {
         }
         print("🔄 [AppUpdate] 唤起 TrollStore 安装：\(url.absoluteString)")
         DispatchQueue.main.async {
-            UIApplication.shared.open(url)
+            UIApplication.shared.open(url) { ok in
+                if !ok {
+                    // apple-magnifier 没人接（没装 TrollStore）→ 回退 Safari 下载 IPA
+                    print("🔄 [AppUpdate] 唤起 TrollStore 失败 → 回退 Safari 下载")
+                    UIApplication.shared.open(ipa)
+                }
+            }
         }
     }
 }

@@ -92,11 +92,16 @@ struct Scrcpy_RemoteApp: App {
                 } message: {
                     Text(schemeManager.connectionMessage)
                 }
-                // 有新构建时弹更新提示；「立即更新」唤起 TrollStore 直接装
+                // 有新构建时弹更新提示；「立即更新」唤起 TrollStore 直接装。
+                // 「Download in Safari」= 不走 scheme（这台手机上 apple-magnifier 会被系统
+                // 「放大器」接走）：Safari 下 IPA →「文件」里点开 → 分享 → TrollStore 安装。
                 .alert("Update Available",
                        isPresented: $updateManager.shouldShowUpdateAlert) {
                     Button("Update Now") {
                         updateManager.updateNow()
+                    }
+                    Button("Download in Safari") {
+                        updateManager.downloadInSafari()
                     }
                     Button("Later", role: .cancel) {
                         updateManager.dismiss()
