@@ -102,7 +102,7 @@ jobs:
         if: steps.libcache.outputs.cache-hit == 'true'
         run: |
           miss=""
-          for f in include/SDL3/SDL.h include/avformat.h \
+          for f in include/SDL3/SDL.h include/libavformat/avformat.h \
                    lib/pkgconfig/sdl3.pc \
                    iphoneos/arm64/libadb-full.a iphoneos/arm64/libSDL3.a \
                    iphoneos/arm64/libscrcpy.a iphoneos/arm64/libavformat.a \
