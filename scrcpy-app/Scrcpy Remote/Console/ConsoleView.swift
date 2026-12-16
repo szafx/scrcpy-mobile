@@ -99,14 +99,18 @@ struct ConsoleView: View {
                         subtitle: "开启明文 5555（无线调试不持久时用）。",
                         icon: "wrench.and.screwdriver.fill",
                         kind: .push(AnyView(AdbMaintenanceView()))),
-
-            ConsoleTool(index: 11,
-                        title: "iOS 屏幕",
-                        subtitle: "看另一台 iPhone 的屏幕（ScreenRelay 发送端 · 中继 MJPEG）。",
-                        icon: "iphone",
-                        kind: .push(AnyView(IosScreenView()))),
         ]
     }
+
+    /// iPhone 看 iPhone（ScreenRelay）—— 不需要连安卓设备。之前它放在 `tools` 里被
+    /// isConnected 门槛挡住：没连安卓机时 Console 只有 "No connected device"，
+    /// 「iOS 屏幕」根本进不去。现在单独一组、永远显示。
+    private let iphoneOnlyTool = ConsoleTool(
+        index: 11,
+        title: "iOS 屏幕",
+        subtitle: "看另一台 iPhone 的屏幕（ScreenRelay 发送端 · 中继 MJPEG）。",
+        icon: "iphone",
+        kind: .push(AnyView(IosScreenView())))
 
     var body: some View {
         ScrollView {
@@ -133,6 +137,12 @@ struct ConsoleView: View {
                         message: "Connect an Android device on the Devices tab first."
                     )
                 }
+
+                // iPhone 看 iPhone 不依赖安卓设备连接 —— 不受上面的 isConnected 门槛限制
+                Text("iPhone")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(Theme.secondaryText)
+                toolGrid([iphoneOnlyTool])
             }
             .padding(.horizontal, Theme.pagePadding)
             .padding(.top, 8)
@@ -251,7 +261,9 @@ struct ConsoleView: View {
 
     // MARK: - 工具网格
 
-    private var toolGrid: some View {
+    private var toolGrid: some View { toolsGrid(tools) }
+
+    private func toolsGrid(_ list: [ConsoleTool]) -> some View {
         let isCompact = sizeClass == .compact
 
         return Group {
@@ -261,13 +273,13 @@ struct ConsoleView: View {
                               GridItem(.flexible(), spacing: Theme.gridSpacing)],
                     spacing: Theme.gridSpacing
                 ) {
-                    ForEach(tools) { tool in
+                    ForEach(list) { tool in
                         ToolCell(tool: tool, compact: true, onMirror: startMirror)
                     }
                 }
             } else {
                 LazyVStack(spacing: Theme.gridSpacing) {
-                    ForEach(tools) { tool in
+                    ForEach(list) { tool in
                         ToolCell(tool: tool, compact: false, onMirror: startMirror)
                     }
                 }
