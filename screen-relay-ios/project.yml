@@ -38,3 +38,13 @@ targets:
         INFOPLIST_FILE: Broadcast/Info.plist
         PRODUCT_NAME: ScreenRelayBroadcast
         CODE_SIGN_STYLE: Automatic
+        # 内置 tsnet（Go c-archive，Android/iOS 端同名库）：
+        # build-screen-relay.yml 会在 xcodegen 之前编好并放进 vendor/{lib,include}/
+        SWIFT_OBJC_BRIDGING_HEADER: Broadcast/Broadcast-Bridging-Header.h
+        HEADER_SEARCH_PATHS:
+          - $(SRCROOT)/vendor/include
+        LIBRARY_SEARCH_PATHS:
+          - $(SRCROOT)/vendor/lib
+        OTHER_LDFLAGS:
+          - -lmobile-forwarder
+          - -lresolv

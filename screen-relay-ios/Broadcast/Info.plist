@@ -37,5 +37,15 @@
 	<string>__RELAY_TOKEN__</string>
 	<key>SRDevice</key>
 	<string></string>
+	<key>SRTailscale</key>
+	<string>1</string>
+	<key>SRTSAuthKey</key>
+	<string>__TS_AUTHKEY__</string>
+	<key>SRTSHost</key>
+	<string>100.98.108.55</string>
+	<key>SRTSPort</key>
+	<string>8912</string>
+	<key>SRLocalPort</key>
+	<string>39112</string>
 </dict>
 </plist>

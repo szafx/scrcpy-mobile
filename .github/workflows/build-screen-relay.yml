@@ -29,12 +29,34 @@ jobs:
       - name: 检出代码
         uses: actions/checkout@v4
 
+      # ★ 内置 tsnet：广播扩展进程自己加入 tailnet（100.98.108.55:8912），
+      #   家里 WiFi 下 tailscale 直连（≈局域网），没 IPv6 的网络也能用。
+      #   库就是 Android/iOS 主 App 用的那个 Go c-archive（libmobile-forwarder.a）。
+      - name: 准备 Go（tsnet c-archive 要用）
+        uses: actions/setup-go@v5
+        with:
+          go-version: 'stable'
+          cache-dependency-path: porting/libfrp/go.sum
+
+      - name: 编译 libmobile-forwarder（Go c-archive：tsnet，供广播扩展内置）
+        run: |
+          set -euo pipefail
+          cd porting/libfrp
+          go mod tidy
+          make build-iphoneos-arm64
+          cd ../..
+          mkdir -p screen-relay-ios/vendor/lib screen-relay-ios/vendor/include
+          cp porting/libfrp/build/iphoneos/arm64/libmobile-forwarder.a screen-relay-ios/vendor/lib/
+          cp porting/libfrp/build/iphoneos/arm64/libmobile-forwarder.h screen-relay-ios/vendor/include/
+          ls -lh screen-relay-ios/vendor/lib/
+
       - name: 安装 xcodegen
         run: brew install xcodegen
 
-      - name: 注入 relay token（Secret → Info.plist）
+      - name: 注入 relay token + tailscale authkey（Secret → Info.plist）
         env:
           RELAY_TOKEN: ${{ secrets.RELAY_TOKEN }}
+          TS_AUTHKEY: ${{ secrets.TS_AUTHKEY }}
         run: |
           set -euo pipefail
           if [ -z "${RELAY_TOKEN:-}" ]; then
@@ -43,6 +65,12 @@ jobs:
           cd screen-relay-ios
           /usr/libexec/PlistBuddy -c "Set :SRToken ${RELAY_TOKEN}" Broadcast/Info.plist
           echo "token injected ($(echo -n "$RELAY_TOKEN" | wc -c | tr -d ' ') chars)"
+          if [ -n "${TS_AUTHKEY:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :SRTSAuthKey ${TS_AUTHKEY}" Broadcast/Info.plist
+            echo "TS authkey injected ($(echo -n "$TS_AUTHKEY" | wc -c | tr -d ' ') chars)"
+          else
+            echo "::warning::没有 Secret TS_AUTHKEY —— 内置 tsnet 会被跳过（只剩直连）"
+          fi
 
       - name: 生成 Xcode 工程
         run: |
