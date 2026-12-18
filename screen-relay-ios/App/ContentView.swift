@@ -31,8 +31,16 @@ struct ContentView: View {
                     Text("点上面的按钮 → 系统弹窗「开始直播」→ 确认。\n之后切到任何 App，屏幕都会持续发送。\n停止：再点按钮选「停止」或点顶部红色状态条。")
                 }
 
+                Section("发送路径（自动）") {
+                    Text("① 内置 Tailscale（优先）：进 tailnet 后发到 100.98.108.55:8912 —— 在家 WiFi 下走局域网直连，没有 IPv6 的网络也能用。")
+                        .font(.footnote)
+                    Text("② 直连中继（回退）：\(host):8912 —— tsnet 连不上时（约 25 秒）自动切换。")
+                        .font(.footnote)
+                        .foregroundColor(.secondary)
+                }
+
                 Section("说明") {
-                    Text("中继：\(host)")
+                    Text("中继：\(host) · 此构建含内置 Tailscale（2026-12-17）")
                         .font(.footnote)
                         .foregroundColor(.secondary)
                     Text("这是越狱/侧载用的未签名构建；广播扩展能不能跑取决于安装环境（LiveContainer 可能不支持扩展，需正常侧载安装）。")
