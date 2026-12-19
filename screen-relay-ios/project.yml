@@ -9,6 +9,10 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    # 版本号：CI 用 xcodebuild CURRENT_PROJECT_VERSION=$GITHUB_RUN_NUMBER 覆盖（= build 号，
+    # App 内热更新拿它和 screenrelay.json 的 build 字段比）。本地默认 1。
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
 
 targets:
   ScreenRelay:

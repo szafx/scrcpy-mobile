@@ -12,6 +12,9 @@ import ReplayKit
 
 struct ContentView: View {
 
+    @ObservedObject private var updateChecker = UpdateChecker.shared
+    @Environment(\.scenePhase) private var scenePhase
+
     private var host: String {
         (Bundle.main.object(forInfoDictionaryKey: "SRPublicHost") as? String) ?? "home.szafx.icu"
     }
@@ -49,6 +52,17 @@ struct ContentView: View {
                 }
             }
             .navigationTitle("ScreenRelay")
+            // 热更新：有新版就弹窗 →「在 Safari 下载」→ 文件 App 里点开安装
+            .alert("发现新版本 \(updateChecker.availableBuild)", isPresented: $updateChecker.showAlert) {
+                Button("在 Safari 下载") { updateChecker.downloadNow() }
+                Button("稍后", role: .cancel) { updateChecker.dismiss() }
+            } message: {
+                Text("当前构建 \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")。点「在 Safari 下载」后到「文件」里点开安装。")
+            }
+            .onAppear { updateChecker.checkForUpdate(force: true) }
+            .onChange(of: scenePhase) { phase in
+                if phase == .active { updateChecker.checkForUpdate() }
+            }
         }
     }
 }

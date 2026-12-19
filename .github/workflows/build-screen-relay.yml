@@ -87,6 +87,7 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            CURRENT_PROJECT_VERSION=${GITHUB_RUN_NUMBER} \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
@@ -129,3 +130,60 @@ jobs:
           fi
           gh release upload "$TAG" "$IPA" --clobber
           echo "✅ https://github.com/${GITHUB_REPOSITORY}/releases/tag/$TAG"
+
+      # ★ Gitee 分发（同主 App 的机制）：按版本发 —— tag sr<run>，挂 ScreenRelay-sr<run>.ipa；
+      #   master 的 screenrelay.json 写清单（App 内 UpdateChecker 读它，build 字段 vs CFBundleVersion）。
+      #   ⚠️ GitHub runner 往 Gitee 传大文件偶发超时（curl exit 28）→ continue-on-error，
+      #   失败了用家里本机 tools/publish-gitee.py --screenrelay --build <run> --ipa <ipa> 补。
+      - name: 同步到 Gitee（ScreenRelay 分发/热更新源；失败不卡构建）
+        continue-on-error: true
+        if: github.ref == 'refs/heads/main'
+        env:
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+        run: |
+          set -euo pipefail
+          REPO=lazy-voice-jmy/scrcpy-remote
+          API=https://gitee.com/api/v5/repos/$REPO
+          B=${GITHUB_RUN_NUMBER}
+          IPA=screen-relay-ios/out/ScreenRelay-unsigned.ipa
+          RID=$(curl -s "$API/releases/tags/sr$B?access_token=$GITEE_TOKEN" \
+            | python3 -c "import json,sys;print((json.load(sys.stdin) or {}).get('id',''))")
+          if [ -z "$RID" ]; then
+            curl -s -X POST "$API/releases" \
+              --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "tag_name=sr$B" --data-urlencode "name=sr$B" \
+              --data-urlencode "target_commitish=master" \
+              --data-urlencode "body=ScreenRelay build $B" -o gitee_sr_rel.json
+            RID=$(python3 -c "import json;print((json.load(open('gitee_sr_rel.json')) or {}).get('id',''))")
+          fi
+          [ -n "$RID" ] || { echo "Gitee release 创建失败"; cat gitee_sr_rel.json 2>/dev/null; exit 1; }
+          curl -s --max-time 600 -X POST "$API/releases/$RID/attach_files" \
+            -F "access_token=$GITEE_TOKEN" \
+            -F "file=@$IPA;filename=ScreenRelay-sr$B.ipa" -o gitee_sr_ipa.json
+          GURL=$(python3 -c "import json;print((json.load(open('gitee_sr_ipa.json')) or {}).get('browser_download_url',''))")
+          [ -n "$GURL" ] || { echo "Gitee ScreenRelay IPA 上传失败"; cat gitee_sr_ipa.json; exit 1; }
+          echo "Gitee ScreenRelay IPA: $GURL"
+          python3 - > gitee_sr_manifest.json <<'PYEOF'
+          import json, os, time
+          b = os.environ["GITHUB_RUN_NUMBER"]
+          print(json.dumps({
+              "build": b,
+              "ipa": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/latest-screenrelay-ipa/ScreenRelay-unsigned.ipa",
+              "ipa_cn": "https://home.szafx.icu:8898/ScreenRelay-unsigned.ipa",
+              "ipa_gitee": "https://gitee.com/lazy-voice-jmy/scrcpy-remote/releases/download/sr" + b + "/ScreenRelay-sr" + b + ".ipa",
+              "date": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+          }))
+          PYEOF
+          SHA=$(curl -s "$API/contents/screenrelay.json?access_token=$GITEE_TOKEN" \
+            | python3 -c "import json,sys;print((json.load(sys.stdin) or {}).get('sha',''))")
+          B64=$(base64 < gitee_sr_manifest.json | tr -d '\n')
+          if [ -n "$SHA" ]; then
+            curl -s -X PUT "$API/contents/screenrelay.json" --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "content=$B64" --data-urlencode "sha=$SHA" \
+              --data-urlencode "message=screenrelay.json: build $B" --data-urlencode "branch=master" -o /dev/null
+          else
+            curl -s -X POST "$API/contents/screenrelay.json" --data-urlencode "access_token=$GITEE_TOKEN" \
+              --data-urlencode "content=$B64" --data-urlencode "message=screenrelay.json: build $B" \
+              --data-urlencode "branch=master" -o /dev/null
+          fi
+          echo "✅ Gitee ScreenRelay 同步完成"
